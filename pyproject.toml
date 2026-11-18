@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "one-tap"
+version = "0.1.0"
+description = "Local Windows launcher for apps, files and websites grouped into scenes"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.gui-scripts]
+one-tap = "one_tap.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+one_tap = ["launcher.ico"]

@@ -1,0 +1,28 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+venv/
+*.egg-info/
+
+# Generated distributions and test output
+/build/
+/dist/
+/.pack-work/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local editor and Windows files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+
+# Personal data if the project is selected as a storage folder
+scenes.json
+scenes.json.lock
+preferences.json
+settings.json
+settings.json.lock
