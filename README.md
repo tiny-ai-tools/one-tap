@@ -25,7 +25,7 @@ Open **Settings** on the home page to see the full path to **`scenes.json`**, wh
 | A folder with a valid `scenes.json` | One Tap asks before switching to its contents. Both files are preserved. |
 | The default folder | Choose **Use default location**. The same copy or switch rules apply. |
 
-New installations use `%LOCALAPPDATA%\OneTap\scenes.json`. On upgrade, if no location has been selected and the new default library has no scenes or custom tags, One Tap continues using the previous `%LOCALAPPDATA%\YijianKaigong\scenes.json` when present. The EXE and source versions share the location preference in `%LOCALAPPDATA%\OneTap\settings.json`.
+By default, One Tap stores scenes in `%LOCALAPPDATA%\OneTap\scenes.json`. The EXE and source versions share the storage location saved in `%LOCALAPPDATA%\OneTap\settings.json`.
 
 To back up, copy the active `scenes.json` from the path shown in Settings. To restore a backup, put it in a folder under that filename and select the folder in Settings. If a previously selected file is unavailable at startup, One Tap lets you locate an existing copy. Referenced apps and documents stay at their original paths.
 

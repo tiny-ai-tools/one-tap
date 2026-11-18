@@ -25,7 +25,7 @@ One Tap 是 Tiny AI Tools 的第一个项目，这个系列用 AI 编写小工�
 | 已有有效 `scenes.json` 的文件夹 | 确认后切换到其中的场景和标签，两处文件都会保留。 |
 | 默认文件夹 | 点击 **使用默认位置**，按照相同规则复制或切换。 |
 
-新安装默认使用 `%LOCALAPPDATA%\OneTap\scenes.json`。从旧版升级时，如果还未设置存储位置，且新默认位置没有场景或自定义标签，One Tap 会优先使用已有的旧版文件 `%LOCALAPPDATA%\YijianKaigong\scenes.json`。存储位置偏好单独保存在 `%LOCALAPPDATA%\OneTap\settings.json`，EXE 和源码版共用这项设置。
+One Tap 默认将场景保存在 `%LOCALAPPDATA%\OneTap\scenes.json`。存储位置记录在 `%LOCALAPPDATA%\OneTap\settings.json` 中，EXE 和源码版共用这项设置。
 
 备份时，复制设置页显示的 `scenes.json`。恢复时，把备份以同名文件放入文件夹，再到设置里选中该文件夹。如果启动时找不到或无法读取之前选定的场景文件，也可以重新定位已有副本。场景引用的程序和文档仍使用各自的原路径。
 
