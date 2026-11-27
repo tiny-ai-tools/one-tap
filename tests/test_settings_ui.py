@@ -47,6 +47,20 @@ class StorageSettingsTests(unittest.TestCase):
         self.assertEqual([s.id for s in self.app.scenes], ["class"])
         self.assertEqual(other_path.read_bytes(), other_contents)
 
+    def test_login_switch_restores_value_after_a_failed_registry_write(self):
+        setter = "one_tap.startup.set_startup_enabled"
+        with patch("one_tap.startup.startup_enabled", return_value=True), \
+                patch(setter, side_effect=OSError("denied")) as save, \
+                patch("one_tap.app.messagebox.showerror") as show_error:
+            self.app.settings()
+            control, = (child for card in self.app.body.winfo_children()
+                        for child in card.winfo_children()
+                        if child.winfo_class() == "TCheckbutton")
+            control.invoke()
+            save.assert_called_once_with(False)
+            self.assertTrue(control.instate(["selected"]))
+            show_error.assert_called_once()
+
     def test_another_window_switches_while_a_scene_is_being_edited(self):
         self.app.edit(self.app.scenes[0])
         self.app.scene_name.set("写报告新草稿")

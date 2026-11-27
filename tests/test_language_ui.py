@@ -40,8 +40,13 @@ class LanguageUiTests(unittest.TestCase):
     def click(self, text):
         buttons = [w for w in widgets(self.app.body)
                    if isinstance(w, ttk.Button) and w.cget("text") == text]
-        self.assertEqual(len(buttons), 1, text)
-        buttons[0].invoke()
+        view = self.app.home_view
+        drawn = view.labels().count(text) if view is not None else 0
+        self.assertEqual(len(buttons) + drawn, 1, text)
+        if buttons:
+            buttons[0].invoke()
+        else:
+            view.invoke(text)
 
     def switch(self, text):
         options = [w for w in widgets(self.app.body) if isinstance(w, ttk.Combobox)]
@@ -55,7 +60,9 @@ class LanguageUiTests(unittest.TestCase):
 
     def captions(self):
         labels = (tk.Label, ttk.Label, ttk.Button, ttk.Checkbutton)
-        return [str(w.cget("text")) for w in widgets(self.app.body) if isinstance(w, labels)]
+        texts = [str(w.cget("text")) for w in widgets(self.app.body) if isinstance(w, labels)]
+        # The home page draws its text on a canvas.
+        return texts + (self.app.home_view.texts() if self.app.home_view is not None else [])
 
     def test_settings_switches_immediately_and_keeps_libraries_independent(self):
         custom = "Default"
@@ -76,10 +83,7 @@ class LanguageUiTests(unittest.TestCase):
         self.assertIn("My scenes", self.captions())
         self.assertIn("每周报告", self.captions())
         self.assertNotIn("Personal", self.captions())
-        custom_filters = [w for w in widgets(self.app.body)
-                          if isinstance(w, ttk.Button) and w.cget("text").startswith("# ")]
-        self.assertEqual(len(custom_filters), 1)
-        custom_filters[0].invoke()
+        self.click("Default (custom)")
         self.assertEqual(self.app.active_tag, custom)
         self.assertIn("Personal", self.captions())
         self.click("Default")
@@ -96,12 +100,20 @@ class LanguageUiTests(unittest.TestCase):
 
         def capture_home(root):
             try:
-                first_page.extend(w.cget("text") for w in widgets(root) if isinstance(w, tk.Label))
+                for w in widgets(root):
+                    if isinstance(w, tk.Label):
+                        first_page.append(w.cget("text"))
+                    elif isinstance(w, tk.Canvas):  # The home page draws its text.
+                        first_page.extend(w.itemcget(item, "text") for item in w.find_all()
+                                          if w.type(item) == "text")
             finally:
                 root.destroy()
 
-        with patch("sys.argv", ["one-tap"]), patch("one_tap.app.enable_dpi_awareness"), \
-                patch.object(tk.Tk, "mainloop", autospec=True, side_effect=capture_home):
+        with (
+            patch("sys.argv", ["one-tap", "--manage"]),
+            patch("one_tap.app.enable_dpi_awareness"),
+            patch.object(tk.Tk, "mainloop", autospec=True, side_effect=capture_home),
+        ):
             main()
         self.assertIn("My scenes", first_page)
         self.assertIn("每周报告", first_page)

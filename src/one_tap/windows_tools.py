@@ -191,10 +191,10 @@ def _desktop_directory():
     return Path(path)
 
 
-def create_desktop_shortcut(name: str, scene_id: str, script: str | None = None) -> str:
-    directory = _desktop_directory()
+def app_command(arguments, script: str | None = None) -> tuple[list[str], Path]:
+    """Return the windowed entry point and its working directory for this installation."""
     executable = Path(sys.executable)
-    arguments = ["--scene", scene_id]
+    arguments = list(arguments)
     if getattr(sys, "frozen", False):
         working_directory = executable.parent
     else:
@@ -211,6 +211,12 @@ def create_desktop_shortcut(name: str, scene_id: str, script: str | None = None)
         pythonw = executable.with_name("pythonw.exe")
         if pythonw.is_file():
             executable = pythonw
+    return [str(executable), *arguments], working_directory
+
+
+def create_desktop_shortcut(name: str, scene_id: str, script: str | None = None) -> str:
+    directory = _desktop_directory()
+    argv, working_directory = app_command(["--scene", scene_id], script)
     safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(". ") or "One Tap"
     safe_name = safe_name[:80].rstrip(". ")
     if re.match(r"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", safe_name, re.I):
@@ -230,8 +236,8 @@ $link.Save()
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         pending = Path(staging) / "launch.lnk"
         _powershell(
-            command, SCENE_OUTPUT=str(pending), SCENE_EXE=str(executable),
-            SCENE_ARGS=subprocess.list2cmdline(arguments),
+            command, SCENE_OUTPUT=str(pending), SCENE_EXE=argv[0],
+            SCENE_ARGS=subprocess.list2cmdline(argv[1:]),
             SCENE_WORKDIR=str(working_directory), SCENE_DESCRIPTION="One Tap · " + name,
         )
         index = 1

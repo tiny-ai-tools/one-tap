@@ -18,7 +18,7 @@ from tests import PROJECT as ROOT
 
 @unittest.skipUnless(os.name == "nt", "Windows desktop entry")
 class EntryTests(unittest.TestCase):
-    def test_hide_only_after_shell_registration_and_keep_draft_on_restore(self):
+    def test_minimize_switches_to_widget_and_asks_about_a_visible_draft(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             root = tk.Tk()
             root.withdraw()
@@ -26,20 +26,22 @@ class EntryTests(unittest.TestCase):
             app = App(root, Repo(Path(temp) / "scenes.json"))
             app.edit()
             app.scene_name.set("我的工作台")
-            with patch("one_tap.app.TrayIcon") as create, patch.object(root, "state", return_value="iconic"), \
-                    patch.object(root, "withdraw") as withdraw, patch.object(root, "deiconify") as restore:
-                tray = create.return_value
-                tray.show.side_effect = [False, True]
-                app.minimize_to_tray()
-                withdraw.assert_not_called()
-                app.minimize_to_tray()
-                withdraw.assert_called_once()
-                self.assertTrue(app.hidden_in_tray)
-                app.restore_window()
+            with patch.object(root, "state", return_value="iconic"), \
+                    patch.object(root, "deiconify") as restore, \
+                    patch("one_tap.app.messagebox.askyesno", return_value=False) as ask:
+                app.minimize_to_widget()
                 restore.assert_called_once()
-                tray.hide.assert_called_once()
-                self.assertFalse(app.hidden_in_tray)
+                ask.assert_called_once()
+                self.assertFalse(app.widget_mode)
                 self.assertEqual(app.scene_name.get(), "我的工作台")
+                app.home()
+                app.minimize_to_widget()
+                ask.assert_called_once()
+                self.assertTrue(app.widget_mode)
+                self.assertTrue(app.widget.visible)
+                self.assertFalse(app.hidden_in_tray)
+            app.show_manager()
+            self.assertFalse(app.widget.visible)
 
     def test_monitor_dpi_refresh_preserves_live_editor(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
@@ -166,15 +168,16 @@ class EntryTests(unittest.TestCase):
             root.withdraw()
             self.addCleanup(root.destroy)
             app = App(root, repo)
-            with patch.object(app, "scene_cards", wraps=app.scene_cards) as cards:
-                app.home()
-                self.assertEqual([s.id for s in cards.call_args.args[0]], ["report"])
-                app.select_filter(None)
-                self.assertEqual(len(cards.call_args.args[0]), 2)
-                app.select_filter("游戏")
-                self.assertEqual([s.id for s in cards.call_args.args[0]], ["play"])
-                app.select_filter("空标签")
-                self.assertEqual(cards.call_count, 3)
+            app.home()
+            self.assertEqual([s.id for s in app.home_view.scenes], ["report"])
+            app.home_view.invoke("全部场景")
+            self.assertEqual(len(app.home_view.scenes), 2)
+            app.select_filter("游戏")
+            self.assertEqual([s.id for s in app.home_view.scenes], ["play"])
+            self.assertIn("打牌", app.home_view.texts())
+            app.select_filter("空标签")
+            self.assertEqual(app.home_view.scenes, [])
+            self.assertIn("「空标签」下还没有场景", app.home_view.texts())
             app.edit()
             self.assertEqual(app.draft.tag, DEFAULT_TAG)
             with patch("one_tap.app.ask_tag_name", return_value="学习"):
@@ -200,14 +203,13 @@ class EntryTests(unittest.TestCase):
             app = App(root, repo)
             root.geometry("760x550")
             root.update()
-            def descendants(parent):
-                for child in parent.winfo_children():
-                    yield child
-                    yield from descendants(child)
-            more = next(w for w in descendants(app.body)
-                        if isinstance(w, ttk.Button) and w.cget("text") == "更多标签 ▾")
-            self.assertTrue(more.winfo_ismapped())
-            self.assertGreaterEqual(more.winfo_width(), more.winfo_reqwidth())
+            view = app.home_view
+            more = view.control("更多标签 ▾")
+            manage = view.control("管理标签")
+            # The overflow control is drawn whole, left of Manage tags, inside the page.
+            self.assertGreater(more.bounds[2], more.bounds[0])
+            self.assertLessEqual(more.bounds[2], manage.bounds[0])
+            self.assertGreaterEqual(more.bounds[0], 0)
 
 
 if __name__ == "__main__":

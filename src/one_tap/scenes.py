@@ -21,6 +21,14 @@ def tag_label(tag: str) -> str:
     return tr("默认", "Default") if tag == DEFAULT_TAG else tag
 
 
+def tag_display(tag: str) -> str:
+    """Name a tag in the UI. A custom tag that reads like the built-in one says so."""
+    label = tag_label(tag)
+    if tag != DEFAULT_TAG and label.casefold() == tag_label(DEFAULT_TAG).casefold():
+        return tr("{tag}（自定义）", "{tag} (custom)", tag=label)
+    return label
+
+
 class RepoError(ValueError):
     """A readable configuration or filesystem error."""
 
@@ -44,6 +52,16 @@ class Scene:
     name: str
     items: list[Item]
     tag: str = DEFAULT_TAG
+
+
+def short_tag(tag, limit=9):
+    if tag == DEFAULT_TAG or tag_display(tag) != tag:
+        return tag_display(tag)
+    return tag if len(tag) <= limit else tag[:limit - 1] + "…"
+
+
+def item_count(count):
+    return tr("{count} 项", "{count} item" if count == 1 else "{count} items", count=count)
 
 
 def normalize_tag_name(text: str) -> str:

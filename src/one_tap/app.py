@@ -9,13 +9,18 @@ from uuid import uuid4
 from one_tap import windows_tools
 from one_tap.display_dpi import available_work_size, bind_dpi_changes, enable_dpi_awareness, get_window_dpi
 from one_tap.i18n import get_language, load_language, save_language, tr
+from one_tap.home_view import HomeView
 from one_tap.menu_ui import show_choices
-from one_tap.scenes import DEFAULT_TAG, ConflictError, Item, RepoError, Runner, Scene, tag_label
+from one_tap.scenes import (DEFAULT_TAG, ConflictError, Item, RepoError, Runner, Scene,
+                            item_count, short_tag, tag_display)
 from one_tap.storage import ExistingDataError, LocationChangedError, Storage, UnavailableDataError
 from one_tap.tag_dialogs import ask_tag_name, manage_tags
 from one_tap.tray import TrayIcon
-from one_tap.ui_theme import (BG, GREEN, INK, LINE, MUTED, PAPER, SOFT, install_surfaces,
-                      px, refresh_ui_fonts, rounded_image, ui_font)
+from one_tap.frost import BACKDROP_TOP
+from one_tap.glass import title_bars
+from one_tap.ui_theme import (ACCENT_INK, ALTERNATE, BG, CARD_EDGE, DANGER, FAINT, GREEN, HEADING, HOVER,
+                              INK, LINE, MUTED, PAPER, SELECTED, SOFT, TINT, draw_symbol,
+                              install_surfaces, px, refresh_ui_fonts, rounded_image, ui_font)
 
 
 LANGUAGE_NAMES = {"zh-CN": "简体中文", "en": "English"}
@@ -34,11 +39,7 @@ def state_labels():
 
 
 def tag_choice(tag):
-    return tag_label(tag) if tag == DEFAULT_TAG else "# " + tag
-
-
-def item_count(count):
-    return tr("{count} 项", "{count} item" if count == 1 else "{count} items", count=count)
+    return tag_display(tag)
 
 
 def label(parent, text, size=10, color=INK, bold=False, bg=BG, **kwargs):
@@ -60,12 +61,6 @@ def window_bounds(root):
     width = min(px(root, 980), max(1, work_width - px(root, 48)))
     height = min(px(root, 700), max(1, work_height - px(root, 66)))
     return width, height, work_width, work_height
-
-
-def short_tag(tag, limit=9):
-    if tag == DEFAULT_TAG:
-        return tag_label(tag)
-    return tag if len(tag) <= limit else tag[:limit - 1] + "…"
 
 
 def button(parent, text, action, primary=False):
@@ -91,33 +86,7 @@ def icon(parent, kind, size=38, bg=SOFT, fg=GREEN):
         canvas.configure(width=pixels, height=pixels)
         canvas.delete("all")
         canvas.create_image(0, 0, anchor="nw", image=rounded_image(canvas, pixels, pixels // 4, bg))
-        scale = pixels / 32
-        def coords(points):
-            return [value * scale for value in points]
-        def line(*points):
-            canvas.create_line(*coords(points), fill=fg, width=max(1, 1.55 * scale),
-                               capstyle="round", joinstyle="round")
-        if kind == "scene":
-            line(6, 12, 16, 6, 26, 12, 16, 18, 6, 12)
-            line(6, 16.5, 16, 22.5, 26, 16.5)
-            line(6, 21, 16, 27, 26, 21)
-        elif kind == "app":
-            for x in (7, 18):
-                for y in (7, 18):
-                    canvas.create_rectangle(*coords((x, y, x + 7, y + 7)),
-                                            outline=fg, width=max(1, 1.45 * scale))
-        elif kind == "file":
-            line(9, 5, 19, 5, 24, 10, 24, 27, 9, 27, 9, 5)
-            line(18, 5, 18, 11, 24, 11)
-            line(13, 16, 20, 16)
-            line(13, 20, 20, 20)
-        elif kind == "folder":
-            line(5, 11, 5, 8, 13, 8, 16, 11, 26, 11, 26, 24, 5, 24, 5, 11)
-            line(6, 14, 25, 14)
-        elif kind == "web":
-            for bounds in ((5, 5, 27, 27), (11, 5, 21, 27)):
-                canvas.create_oval(*coords(bounds), outline=fg, width=max(1, 1.45 * scale))
-            line(6, 16, 26, 16)
+        draw_symbol(canvas, kind, 0, 0, pixels, fg)
         drawn_size = pixels
 
     canvas.bind("<<DisplayDpiChanged>>", redraw)
@@ -134,16 +103,20 @@ def style_window(root):
         style.theme_use("clam")
     style.configure(".", font=ui_font(root))
     style.configure("Treeview", rowheight=max(px(root, 34), int(root.winfo_fpixels("24p"))),
-                    fieldbackground=PAPER, foreground=INK, borderwidth=0)
-    style.configure("Treeview.Heading", padding=(px(root, 8), px(root, 7)), relief="flat", background="#efeff6",
-                    foreground=MUTED, font=ui_font(root, 9))
-    style.map("Treeview", background=[("selected", "#e7e4fa")], foreground=[("selected", INK)])
-    style.configure("TCheckbutton", background=BG)
+                    background=PAPER, fieldbackground=PAPER, foreground=INK, borderwidth=0,
+                    bordercolor=CARD_EDGE, lightcolor=PAPER, darkcolor=PAPER)
+    style.configure("Treeview.Cell", padding=(px(root, 8), 0))  # Line up with headings.
+    style.configure("Treeview.Heading", padding=(px(root, 8), px(root, 7)), relief="flat",
+                    background=HEADING, foreground=MUTED, font=ui_font(root, 9),
+                    bordercolor=LINE, lightcolor=HEADING, darkcolor=HEADING)
+    style.map("Treeview.Heading", background=[("active", HOVER)])
+    style.map("Treeview", background=[("selected", SELECTED)],
+              foreground=[("selected", ACCENT_INK)])
     install_surfaces(root, style)
 
 
 def make_tree(parent, columns):
-    frame = tk.Frame(parent, bg=BG)
+    frame = tk.Frame(parent, bg=PAPER)
     frame.pack(fill="both", expand=True)
     tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings",
                         selectmode="browse", height=5)
@@ -154,9 +127,17 @@ def make_tree(parent, columns):
         for key, _, width, _stretch in columns:
             tree.column(key, width=px(tree, width), minwidth=px(tree, min(42, width)))
     on_display_change(tree, size_columns)
-    scroll = ttk.Scrollbar(frame, command=tree.yview)
-    tree.configure(yscrollcommand=scroll.set)
-    scroll.pack(side="right", fill="y")
+    scroll = ttk.Scrollbar(frame, command=tree.yview, style="Card.Vertical.TScrollbar")
+
+    def scroll_range(first, last):
+        # Show the scrollbar only while the list overflows.
+        scroll.set(first, last)
+        if float(first) > 0 or float(last) < 1:
+            if not scroll.winfo_manager():
+                scroll.pack(side="right", fill="y", before=tree)
+        elif scroll.winfo_manager():
+            scroll.pack_forget()
+    tree.configure(yscrollcommand=scroll_range)
     tree.pack(side="left", fill="both", expand=True)
     return tree
 
@@ -169,7 +150,7 @@ class ItemDialog(simpledialog.Dialog):
 
     def body(self, host):
         self.configure(bg=BG)
-        host.configure(bg=BG, padx=10, pady=7)
+        host.configure(bg=BG, padx=px(host, 14), pady=px(host, 10))
         self.name = tk.StringVar(value=self.item.name)
         self.target = tk.StringVar(value=self.item.target)
         self.wait = tk.StringVar(value=self.wait_labels[self.item.wait])
@@ -189,9 +170,10 @@ class ItemDialog(simpledialog.Dialog):
                              textvariable=self.wait, width=16)
         combo.grid(row=6, column=0, sticky="w")
         timer = ttk.Entry(host, textvariable=self.seconds, width=8)
-        timer.grid(row=6, column=1, sticky="w")
+        timer.grid(row=6, column=1, sticky="w", padx=(px(host, 10), px(host, 6)))
         unit = label(host, tr("秒", "seconds"))
         unit.grid(row=6, column=2, sticky="w")
+        host.columnconfigure(2, weight=1)  # Keep the delay field beside its unit.
         def toggle_timer(*_):
             for widget in (timer, unit):
                 if self.wait.get() == self.wait_labels["delay"]:
@@ -253,7 +235,7 @@ def select_paths(parent, multiple=True):
 
 
 class App:
-    def __init__(self, root, repo, scene_id=None, *, storage=None):
+    def __init__(self, root, repo, scene_id=None, *, storage=None, start_widget=False):
         self.root, self.repo = root, repo
         self.storage = storage
         self.drop_cleanup = None
@@ -263,6 +245,8 @@ class App:
         self.draft = None
         self.tray = None
         self.hidden_in_tray = False
+        self.widget = None
+        self.widget_mode = False
         self.restore_state = "normal"
         self.icon_path = Path(__file__).with_name("launcher.ico")
         self.root.title("One Tap")
@@ -272,17 +256,22 @@ class App:
         self.root.geometry(f"{width}x{height}")
         self.root.minsize(min(px(root, 760), width), min(px(root, 550), height))
         style_window(root)
+        title_bars(root, BACKDROP_TOP, ink=INK)
         self.body = tk.Frame(root, bg=BG)
-        on_display_change(self.body, lambda: self.body.configure(padx=px(root, 24), pady=px(root, 18)))
+        self.home_view = None
+        on_display_change(self.body, self._pad_body)
         self.body.pack(fill="both", expand=True)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         if not self.reload():
             self.root.destroy()
             return
         if hasattr(root, "_display_dpi"):
-            bind_dpi_changes(root, self.display_changed)
+            bind_dpi_changes(root, self.display_changed, current_window=self._display_probe)
         root.bind("<Configure>", self.remember_window_state, add="+")
         root.bind("<Unmap>", self.on_unmap, add="+")
+        if start_widget and not scene_id:
+            self.show_widget()
+            return
         self.home()
         if scene_id:
             scene = next((s for s in self.scenes if s.id == scene_id), None)
@@ -301,33 +290,133 @@ class App:
 
     def on_unmap(self, event):
         if event.widget == self.root and not self.hidden_in_tray and self.root.state() == "iconic":
-            self.root.after_idle(self.minimize_to_tray)
+            self.root.after_idle(self.minimize_to_widget)
 
-    def minimize_to_tray(self):
-        if self.hidden_in_tray or self.root.state() != "iconic":
+    def minimize_to_widget(self):
+        """The window's minimize button folds the manager into the edge widget."""
+        if self.hidden_in_tray or self.widget_mode or self.root.state() != "iconic":
             return
+        if self.runner is not None:
+            return  # A run in the manager keeps its window on the taskbar.
+        if self.has_unsaved_changes():
+            # Ask about the draft where the user can see it.
+            self._restore_manager()
+        self.show_widget()
+
+    def _hide_to_tray(self):
         try:
             if self.tray is None:
                 self.tray = TrayIcon(self.root, self.restore_window, self.close, self.icon_path)
-            if not self.tray.show():
-                return
+            ready = self.tray.show()
         except OSError:
             # Keep the normal taskbar restore path when the shell is unavailable.
+            ready = False
+        if not ready:
+            if self.widget_mode:
+                messagebox.showwarning(tr("托盘不可用", "Tray unavailable"),
+                                       tr("无法显示托盘图标，小组件将继续显示。",
+                                          "The notification icon is unavailable. The widget will stay visible."),
+                                       parent=self.widget.window)
             return
         self.hidden_in_tray = True
+        if self.widget_mode:
+            self.widget.hide()
         self.root.withdraw()
 
     def restore_window(self):
         if not self.hidden_in_tray:
             return
+        self.hidden_in_tray = False
+        self.tray.hide()
+        if self.widget_mode:
+            self.widget.show()
+            return
+        self._restore_manager()
+
+    def _restore_manager(self):
         state = self.restore_state
         self.root.deiconify()
         if state == "zoomed":
             self.root.state(state)
         self.root.lift()
         self.root.focus_force()
-        self.hidden_in_tray = False
-        self.tray.hide()
+
+    def show_widget(self):
+        """Switch to the edge tab without creating a second Tk or launch engine."""
+        if self.runner is not None or not self.discard_ok():
+            return
+        from one_tap.widget import EdgeLauncher
+
+        if self.widget is None:
+            position_file = (self.storage.default_dir / "widget-position.json"
+                             if self.storage else None)
+            self.widget = EdgeLauncher(self.root, self._widget_scenes, self._widget_launch,
+                                       self.show_manager, self._hide_to_tray, self._widget_action,
+                                       position_file=position_file)
+        self.clear()
+        self.draft = None
+        self.widget_mode = True
+        self.root.withdraw()
+        self.widget.show()
+
+    def show_manager(self):
+        if self.runner is not None:
+            return
+        self.widget_mode = False
+        if self.widget is not None:
+            self.widget.hide()
+        self._restore_manager()
+        self.home()
+
+    def _widget_scenes(self):
+        try:
+            try:
+                scenes = self.repo.load()
+            except LocationChangedError:
+                if self.storage is None:
+                    raise
+                repo = self.storage.open_repo()
+                scenes = repo.load()
+                self.repo = repo
+            self.scenes = scenes
+            return scenes
+        except (RepoError, OSError) as exc:
+            messagebox.showerror(tr("无法读取场景", "Couldn’t read scenes"), str(exc),
+                                 parent=self.widget.window)
+            return None
+
+    def _widget_launch(self, scene_id):
+        if self.runner is not None:
+            return
+        scenes = self._widget_scenes()
+        if scenes is None:
+            return
+        scene = next((one for one in scenes if one.id == scene_id), None)
+        if scene is None:
+            self.widget.expand()
+            return
+        if not scene.items:
+            if messagebox.askyesno(tr("场景为空", "This scene is empty"),
+                                   tr("打开编辑器添加启动项？", "Open the editor to add launch items?"),
+                                   parent=self.widget.window):
+                self.show_manager()
+                self.edit(scene)
+            return
+        self.widget.begin(scene)
+        states = state_labels()
+        def report(index, state, detail):
+            self.widget.report(index, state, detail, states.get(state, state))
+        self._start_sequence(scene, report, self.widget.finish)
+
+    def _widget_action(self, action):
+        if self.runner is not None:
+            getattr(self.runner, action)()
+
+    def _display_probe(self):
+        if self.widget_mode and self.widget.visible:
+            self.widget.check_work_area()
+            return self.widget.window
+        return self.root
 
     def display_changed(self, dpi):
         root = self.root
@@ -423,6 +512,11 @@ class App:
         else:
             self.home()
 
+    def _pad_body(self):
+        # Ordinary pages sit inside a margin; the home view draws its own.
+        if self.home_view is None:
+            self.body.configure(padx=px(self.root, 24), pady=px(self.root, 18))
+
     def clear(self):
         if self.home_wheel:
             self.root.unbind("<MouseWheel>", self.home_wheel)
@@ -432,6 +526,8 @@ class App:
             self.drop_cleanup = None
         for child in self.body.winfo_children():
             child.destroy()
+        self.home_view = None
+        self._pad_body()
 
     def bar(self, title):
         row = tk.Frame(self.body, bg=BG)
@@ -442,29 +538,13 @@ class App:
     def home(self):
         self.clear()
         self.draft = None
-        brand = tk.Frame(self.body, bg=BG)
-        brand.pack(fill="x", pady=(0, 16))
-        if self.storage is not None:
-            button(brand, tr("设置", "Settings"), self.settings).pack(side="right")
-        icon(brand, "scene", 29, GREEN, PAPER).pack(side="left")
-        label(brand, "One Tap", 11, bold=True).pack(side="left", padx=9)
-        tk.Frame(self.body, height=1, bg=LINE).pack(fill="x", pady=(0, 16))
-        top = self.bar(tr("我的场景", "My scenes"))
-        button(top, tr("＋ 新建场景", "+ New scene"), self.edit, True).pack(side="right")
         if self.active_tag is not None and self.active_tag not in self.repo.tags:
             self.active_tag = DEFAULT_TAG
-        self.filter_bar()
-        if not self.scenes and self.active_tag in (None, DEFAULT_TAG):
-            self.report_example()
-            return
         visible = [s for s in self.scenes if self.active_tag is None or s.tag == self.active_tag]
-        if visible:
-            self.scene_cards(visible)
-        else:
-            panel = ttk.Frame(self.body, style="Card.TFrame", padding=(20, 26))
-            panel.pack(fill="x")
-            label(panel, tr("「{tag}」下还没有场景", "No scenes tagged “{tag}”", tag=tag_label(self.active_tag)), 13, bold=True, bg=PAPER).pack()
-            label(panel, tr("新建或编辑场景时，可以为它选择这个标签。", "Choose this tag when you create or edit a scene."), color=MUTED, bg=PAPER).pack(pady=5)
+        # The frosted page fills the window edge to edge; clear() restores the padding.
+        self.body.configure(padx=0, pady=0)
+        self.home_view = HomeView(self, self.body, visible)
+        self.home_wheel = self.root.bind("<MouseWheel>", self.home_view.wheel, add="+")
 
     def settings(self):
         self.clear()
@@ -473,16 +553,43 @@ class App:
         language_card = ttk.Frame(self.body, style="Card.TFrame", padding=(18, 16))
         language_card.pack(fill="x", pady=(0, 12))
         label(language_card, tr("语言", "Language"), 13, bold=True, bg=PAPER).pack(side="left")
-        chooser = ttk.Combobox(language_card, state="readonly", values=list(LANGUAGE_NAMES.values()), width=15)
+        chooser = ttk.Combobox(language_card, state="readonly", values=list(LANGUAGE_NAMES.values()),
+                               width=15, style="Card.TCombobox")
         chooser.set(LANGUAGE_NAMES[get_language()])
         chooser.pack(side="right")
         chooser.bind("<<ComboboxSelected>>", lambda _: self.change_language(chooser))
+
+        from one_tap.startup import set_startup_enabled, startup_enabled
+
+        login_card = ttk.Frame(self.body, style="Card.TFrame", padding=(18, 12))
+        login_card.pack(fill="x", pady=(0, 12))
+        caption = tr("登录 Windows 时显示桌面小组件", "Show the widget when I sign in to Windows")
+        enabled = tk.BooleanVar(master=login_card)
+
+        def toggle_login():
+            try:
+                set_startup_enabled(enabled.get())
+            except OSError as exc:
+                enabled.set(not enabled.get())
+                messagebox.showerror(tr("无法更改登录启动", "Couldn’t change startup"),
+                                     str(exc), parent=self.root)
+
+        control = ttk.Checkbutton(login_card, text=caption, variable=enabled, command=toggle_login,
+                                  style="Card.TCheckbutton")
+        control.pack(side="left")
+        try:
+            enabled.set(startup_enabled())
+        except OSError:
+            control.state(["disabled"])
+            label(login_card, tr("无法读取启动设置", "Startup setting unavailable"),
+                  color=MUTED, bg=PAPER).pack(side="right")
 
         card = ttk.Frame(self.body, style="Card.TFrame", padding=(18, 16))
         card.pack(fill="x")
         label(card, tr("场景和标签的存储位置", "Scene and tag storage"), 13, bold=True, bg=PAPER).pack(anchor="w")
         self.storage_path = tk.StringVar(value=str(self.repo.path))
-        path_entry = ttk.Entry(card, textvariable=self.storage_path, state="readonly")
+        path_entry = ttk.Entry(card, textvariable=self.storage_path, state="readonly",
+                               style="Card.TEntry")
         path_entry.pack(fill="x", pady=(9, 12))
         actions = tk.Frame(card, bg=PAPER)
         actions.pack(fill="x")
@@ -544,59 +651,6 @@ class App:
         self.active_tag = DEFAULT_TAG
         self.settings()
 
-    def filter_bar(self):
-        bar = tk.Frame(self.body, bg=BG)
-        bar.pack(fill="x", pady=(0, 14))
-        label(bar, tr("标签", "Tag"), color=MUTED).pack(side="left", padx=(0, 8))
-        button(bar, tr("管理标签", "Manage tags"), self.edit_tags).pack(side="right")
-        filters = tk.Frame(bar, bg=BG)
-        filters.pack(side="left", fill="x", expand=True)
-        tags = self.repo.tags
-        candidates = tags[1:3]
-        if self.active_tag not in (None, DEFAULT_TAG) and self.active_tag not in candidates:
-            candidates[-1] = self.active_tag
-        buttons = {}
-        for tag in [None, DEFAULT_TAG, *candidates]:
-            title = tr("全部场景", "All scenes") if tag is None else ("# " if tag != DEFAULT_TAG else "") + short_tag(tag, 9)
-            control = button(filters, title, lambda t=tag: self.select_filter(t), self.active_tag == tag)
-            control.configure(padding=(9, 5))
-            buttons[tag] = control
-        for tag in (None, DEFAULT_TAG):
-            buttons[tag].pack(side="left", padx=(0, 5))
-        if not candidates:
-            return
-        more = button(filters, tr("更多标签 ▾", "More tags ▾"), lambda: show_choices(more, [
-            (tag_choice(t), lambda value=t: self.select_filter(value)) for t in tags
-        ], selected=tag_choice(self.active_tag) if self.active_tag is not None else None))
-        more.configure(padding=(7, 5))
-        shown = None
-        def fit(event):
-            nonlocal shown
-            remaining = event.width - sum(buttons[t].winfo_reqwidth() + 5 for t in (None, DEFAULT_TAG))
-            widths = {t: buttons[t].winfo_reqwidth() + 5 for t in candidates}
-            overflow = len(tags) - 1 > len(candidates) or sum(widths.values()) > remaining
-            if overflow:
-                remaining -= more.winfo_reqwidth() + 5
-            visible = []
-            for t in sorted(candidates, key=lambda t: t != self.active_tag):
-                if widths[t] <= remaining:
-                    visible.append(t)
-                    remaining -= widths[t]
-            layout = ([t for t in candidates if t in visible], overflow)
-            if layout == shown:
-                return
-            shown = layout
-            for t in candidates:
-                buttons[t].pack_forget()
-            more.pack_forget()
-            for t in layout[0]:
-                buttons[t].pack(side="left", padx=(0, 5))
-            if overflow:
-                hidden_active = self.active_tag not in [None, DEFAULT_TAG, *visible]
-                more.configure(style="OnMist.Primary.TButton" if hidden_active else "OnMist.TButton")
-                more.pack(side="left")
-        filters.bind("<Configure>", fit)
-
     def select_filter(self, tag):
         if self.active_tag != tag:
             self.active_tag = tag
@@ -614,97 +668,17 @@ class App:
             self.active_tag = mapping.get(self.active_tag, self.active_tag)
             self.home()
 
-    def report_example(self):
-        panel = tk.Frame(self.body, bg=BG)
-        panel.pack(fill="x")
-        panel.columnconfigure(0, weight=5, uniform="intro")
-        panel.columnconfigure(1, weight=6, uniform="intro")
-        cover = ttk.Frame(panel, style="Cover.TFrame", padding=(23, 24))
-        cover.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        icon(cover, "file", 46, "#514b80", "#f2f0ff").pack(anchor="w", pady=(0, 16))
-        label(cover, tr("试着建一个「写报告」场景", "Try a report-writing scene"), 15, color=PAPER, bold=True,
-              bg="#373268", wraplength=280, justify="left").pack(anchor="w")
-        label(cover, tr("一起打开写作软件、报告文档和数据看板。", "Open your writing app, report and dashboard together."), color="#e2dff5",
-              bg="#373268", wraplength=255, justify="left").pack(anchor="w", pady=(8, 0))
-        choices = ttk.Frame(panel, style="Card.TFrame", padding=(20, 17))
-        choices.grid(row=0, column=1, sticky="nsew")
-        label(choices, tr("先选一样要打开的内容", "Choose what to open first"), 11, bold=True, bg=PAPER).pack(anchor="w", pady=(0, 7))
-        for kind, title, action in (
-            ("app", tr("选择写作应用", "Choose a writing app"), self.add_application),
-            ("file", tr("选择报告文档", "Choose a report file"), self.add_files),
-            ("web", tr("粘贴看板网址", "Paste a dashboard URL"), self.show_url),
-        ):
-            row = tk.Frame(choices, bg=PAPER)
-            row.pack(fill="x", pady=3)
-            icon(row, kind, 31).pack(side="left", padx=(0, 7))
-            button(row, title, lambda a=action: self.start_report(a)).pack(side="left", fill="x", expand=True)
-
     def start_report(self, first_action):
         self.edit()
         self.scene_name.set(tr("写报告", "Write a report"))
         first_action()
 
-    def scene_cards(self, scenes):
-        canvas = tk.Canvas(self.body, bg=BG, bd=0, highlightthickness=0)
-        scroll = ttk.Scrollbar(self.body, command=canvas.yview)
-        def update_scroll(first, last):
-            scroll.set(first, last)
-            if float(first) > 0 or float(last) < 1:
-                if not scroll.winfo_manager():
-                    scroll.pack(side="right", fill="y", before=canvas)
-            elif scroll.winfo_manager():
-                scroll.pack_forget()
-        canvas.configure(yscrollcommand=update_scroll, yscrollincrement=16)
-        canvas.pack(side="left", fill="both", expand=True)
-        cards = tk.Frame(canvas, bg=BG)
-        window = canvas.create_window(0, 0, anchor="nw", window=cards)
-        cards.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
-        def wheel(event):
-            if canvas.yview() != (0., 1.):
-                canvas.yview_scroll(-int(event.delta / 120) * 3, "units")
-        self.home_wheel = self.root.bind("<MouseWheel>", wheel, add="+")
-        panels = []
-        for scene in scenes:
-            card = ttk.Frame(cards, style="Card.TFrame", padding=(17, 14))
-            panels.append(card)
-            header = tk.Frame(card, bg=PAPER)
-            header.pack(fill="x")
-            icon(header, "scene", 32).pack(side="left")
-            label(header, short_tag(scene.tag), 9, color=GREEN, bg=PAPER).pack(side="left", padx=7)
-            menu_button = button(header, tr("更多 ▾", "More ▾"), None)
-            menu_button.configure(padding=(8, 4), command=lambda s=scene, b=menu_button:
-                                  self.scene_menu(b, s))
-            menu_button.pack(side="right")
-            label(card, scene.name, 15, bold=True, bg=PAPER, width=1).pack(fill="x", pady=(9, 4))
-            summary = "  →  ".join(i.name for i in scene.items) or tr("尚未添加启动项", "No launch items yet")
-            label(card, summary, color=MUTED, bg=PAPER, width=1).pack(fill="x")
-            tk.Frame(card, bg=LINE, height=1).pack(fill="x", pady=(14, 10))
-            actions = tk.Frame(card, bg=PAPER)
-            actions.pack(fill="x")
-            label(actions, item_count(len(scene.items)), 9, color=MUTED, bg=PAPER).pack(side="left")
-            button(actions, tr("启动", "Launch"), lambda s=scene: self.run(s), True).pack(side="right")
-            button(actions, tr("编辑", "Edit"), lambda s=scene: self.edit(s)).pack(side="right", padx=(0, 6))
-        columns = 0
-        def arrange(event):
-            nonlocal columns
-            canvas.itemconfigure(window, width=event.width)
-            count = 2 if event.width >= max(710, int(self.root.winfo_fpixels("510p"))) else 1
-            if columns == count:
-                return
-            columns = count
-            cards.columnconfigure(0, weight=1, uniform="cards")
-            cards.columnconfigure(1, weight=int(count == 2), uniform="cards" if count == 2 else "")
-            for i, panel in enumerate(panels):
-                panel.grid(row=i // count, column=i % count, sticky="nsew",
-                           padx=(0, 10 if count == 2 and i % 2 == 0 else 0), pady=(0, 10))
-        canvas.bind("<Configure>", arrange)
-
-    def scene_menu(self, anchor, scene):
+    def scene_menu(self, anchor, scene, bounds=None):
         return show_choices(anchor, [
             (tr("生成桌面快捷方式", "Create desktop shortcut"), lambda: self.shortcut(scene)),
             (tr("复制场景", "Duplicate scene"), lambda: self.edit(scene, copy=True)),
             (tr("删除场景", "Delete scene"), lambda: self.delete(scene)),
-        ])
+        ], bounds=bounds)
 
     def shortcut(self, scene):
         try:
@@ -742,7 +716,8 @@ class App:
 
         header = self.bar(tr("编辑场景", "Edit scene") if scene and not copy else tr("新建场景", "New scene"))
         self.tag_button = button(header, "", self.choose_scene_tag)
-        self.tag_button.configure(text=f"{short_tag(self.draft.tag)} ▾", padding=(10, 5))
+        self.tag_button.configure(text=f"{short_tag(self.draft.tag)} ▾",
+                                  padding=(px(self.root, 12), px(self.root, 5)))
         self.tag_button.pack(side="right")
         label(header, tr("标签", "Tag"), color=MUTED).pack(side="right", padx=(12, 6))
         label(header, tr("场景名称", "Scene name"), color=MUTED).pack(side="left", padx=(24, 8))
@@ -780,7 +755,8 @@ class App:
         url_row = tk.Frame(add_panel, bg=PAPER)
         url_row.grid(row=6, column=0, sticky="ew", pady=(6, 0))
         self.url_var = tk.StringVar()
-        self.url_entry = ttk.Entry(url_row, textvariable=self.url_var, width=8)
+        self.url_entry = ttk.Entry(url_row, textvariable=self.url_var, width=8,
+                                   style="Card.TEntry")
         self.url_entry.bind("<Return>", lambda _: self.add_url())
         button(url_row, tr("添加", "Add"), self.add_url).pack(side="right", padx=(4, 0))
         self.url_entry.pack(side="left", fill="x", expand=True)
@@ -812,7 +788,7 @@ class App:
                                     ("down", tr("下移", "Move down"), lambda: self.move(1)),
                                     ("remove", tr("移除", "Remove"), self.remove_item)]:
             control = button(tools, title, handler)
-            control.configure(padding=(7, 4))
+            control.configure(padding=(px(self.root, 10), px(self.root, 5)))
             control.pack(side="left", padx=(0, 4))
             self.item_actions[key] = control
         style = ttk.Style(self.root)
@@ -828,8 +804,9 @@ class App:
             self.table.column("wait", minwidth=px(workspace, 76),
                               width=max(px(workspace, 86), int(self.root.winfo_fpixels("62p"))))
         on_display_change(self.table, size_sequence)
-        self.table.tag_configure("alternate", background="#f7f7fc")
-        scroll = ttk.Scrollbar(self.sequence, command=self.table.yview)
+        self.table.tag_configure("alternate", background=ALTERNATE)
+        scroll = ttk.Scrollbar(self.sequence, command=self.table.yview,
+                               style="Card.Vertical.TScrollbar")
         def scroll_range(first, last):
             scroll.set(first, last)
             if float(first) > 0 or float(last) < 1:
@@ -843,15 +820,19 @@ class App:
         self.table.bind("<<TreeviewSelect>>", self.refresh_actions)
         try:
             self.drop_cleanup = windows_tools.install_file_drop(self.root, self.add_paths)
-            empty_text = tr("从左侧添加，或拖入桌面快捷方式。", "Add an item from the left or drop a desktop shortcut here.")
+            empty_text = tr("拖入快捷方式或文件", "Drop shortcuts or files")
         except (OSError, RuntimeError, tk.TclError):
-            empty_text = tr("从左侧选择第一个要打开的应用、文件或网页。", "Choose the first app, file or web page to open from the panel on the left.")
+            empty_text = ""
+        # The empty list doubles as the drop target, so it names only what it accepts.
+        tint = TINT
         self.empty_hint = ttk.Frame(panel, style="Tint.TFrame", padding=12)
-        center = tk.Frame(self.empty_hint, bg=SOFT)
+        center = tk.Frame(self.empty_hint, bg=tint)
         center.place(relx=.5, rely=.5, anchor="center")
-        icon(center, "scene", 43).pack()
-        label(center, tr("尚未添加启动项", "No launch items yet"), 13, bold=True, bg=SOFT).pack(pady=(7, 4))
-        label(center, empty_text, 9, color=MUTED, bg=SOFT, justify="center", wraplength=235).pack()
+        icon(center, "scene", 43, SOFT).pack()
+        label(center, tr("尚未添加启动项", "No launch items yet"), 11, color=MUTED,
+              bg=tint).pack(pady=(8, 2))
+        if empty_text:
+            label(center, empty_text, 9, color=FAINT, bg=tint, justify="center").pack()
         self.redraw(0)
 
     def choose_scene_tag(self):
@@ -903,7 +884,7 @@ class App:
         return int(ids[0]) if ids else None
 
     def feedback(self, message, error=False):
-        self.editor_feedback.configure(fg="#a73b30" if error else MUTED)
+        self.editor_feedback.configure(fg=DANGER if error else MUTED)
         self.editor_status.set(message)
 
     def add_paths(self, paths):
@@ -1012,13 +993,18 @@ class App:
                 self.active_tag = self.draft.tag
             self.home()
 
+    def has_unsaved_changes(self):
+        if not self.draft:
+            return False
+        self.draft.name = self.scene_name.get()
+        return bool(self.draft != self.original or self.new_tags or self.url_var.get().strip())
+
     def discard_ok(self):
-        if self.draft:
-            self.draft.name = self.scene_name.get()
-            if self.draft != self.original or self.new_tags or self.url_var.get().strip():
-                return messagebox.askyesno(
-                    tr("放弃修改", "Discard changes"),
-                    tr("离开并放弃未保存的修改？", "Leave and discard your unsaved changes?"), parent=self.root)
+        if self.has_unsaved_changes():
+            return messagebox.askyesno(
+                tr("放弃修改", "Discard changes"),
+                tr("离开并放弃未保存的修改？", "Leave and discard your unsaved changes?"),
+                parent=self.root)
         return True
 
     def leave_editor(self):
@@ -1041,8 +1027,9 @@ class App:
         row.pack(side="bottom", fill="x", pady=(10, 0))
         tracker = ttk.Frame(self.body, style="Card.TFrame", padding=(16, 14))
         tracker.pack(fill="both", expand=True)
-        label(tracker, "", 12, color=GREEN, bg=PAPER, bold=True,
-              textvariable=self.status).pack(fill="x", pady=(0, 10))
+        status = label(tracker, "", 12, color=GREEN, bg=PAPER, bold=True,
+                       textvariable=self.status)
+        status.pack(fill="x", pady=(0, 10))
         self.detail = tk.StringVar()
         label(tracker, "", color=MUTED, bg=PAPER, textvariable=self.detail, wraplength=640,
               justify="left").pack(side="bottom", fill="x", pady=(7, 0))
@@ -1064,6 +1051,7 @@ class App:
             self.progress.set(str(idx), "state", title)
             self.progress.see(str(idx))
             self.status.set(f"{idx + 1} / {len(scene.items)}   {item.name} · {title}")
+            status.configure(fg=DANGER if state == "failed" else GREEN)
             self.detail.set(detail if state == "failed" else "")
             if state == "delay":
                 self.detail.set(tr("等待 {seconds} 秒后继续。", "Continuing after {seconds} s.", seconds=item.seconds))
@@ -1074,15 +1062,22 @@ class App:
                 button(self.run_actions, tr("重试", "Retry"), self.runner.retry, True).pack(side="left")
                 button(self.run_actions, tr("跳过此项", "Skip item"), self.runner.skip).pack(side="left", padx=5)
         def finish(stopped):
-            self.runner = None
             self.status.set(tr("已停止后续步骤", "Remaining steps stopped") if stopped else tr("场景执行完毕", "Scene complete"))
+            status.configure(fg=GREEN)
             self.detail.set("")
             for w in self.run_actions.winfo_children():
                 w.destroy()
             self.stop_button.destroy()
             button(self.run_actions, tr("返回场景", "Back to scenes"), self.home, True).pack(side="left")
+        self._start_sequence(scene, report, finish)
+
+    def _start_sequence(self, scene, report, finish):
+        def finished(stopped):
+            self.runner = None
+            finish(stopped)
+
         self.runner = Runner(scene.items, windows_tools.launch_target, windows_tools.running_target,
-                             self.root.after, report, finish)
+                             self.root.after, report, finished)
         self.runner.start()
 
     def stop(self):
@@ -1094,11 +1089,14 @@ class App:
             self.restore_window()
         if self.runner and not messagebox.askyesno(
             tr("停止场景", "Stop this scene"),
-            tr("停止后续步骤并关闭窗口？", "Stop the remaining steps and close the window?"), parent=self.root):
+            tr("停止后续步骤并关闭窗口？", "Stop the remaining steps and close the window?"),
+            parent=self.widget.window if self.widget_mode else self.root):
             return
         if not self.discard_ok():
             return
         self.stop()
+        if self.widget is not None:
+            self.widget.hide()
         self.clear()
         if self.tray is not None:
             self.tray.close()
@@ -1128,21 +1126,45 @@ def open_storage(root, storage):
 
 
 def main():
+    from contextlib import nullcontext
+    from one_tap import startup
+
     storage = Storage()
     load_language(storage.default_dir)
     parser = argparse.ArgumentParser(description="One Tap")
-    parser.add_argument("--scene", help=tr("直接启动指定 ID 的场景", "Launch a scene by its ID"))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--scene", help=tr("直接启动指定 ID 的场景", "Launch a scene by its ID"))
+    modes.add_argument(
+        "--widget", action="store_true", help=tr("打开桌面挂件", "Open the desktop widget")
+    )
+    modes.add_argument(
+        "--manage", action="store_true", help=tr("打开场景管理窗口", "Open the scene manager")
+    )
     args = parser.parse_args()
-    enable_dpi_awareness()
-    root = tk.Tk()
-    root._display_dpi = get_window_dpi(root)
-    root.tk.call("tk", "scaling", root._display_dpi / 72)
-    repo = open_storage(root, storage)
-    if repo is None:
-        root.destroy()
-        return
-    App(root, repo, args.scene, storage=storage)
-    root.mainloop()
+    start_widget = not args.manage and args.scene is None
+    instance = startup.widget_instance(storage.default_dir) if start_widget else nullcontext(True)
+    with instance as first:
+        if not first:
+            return
+        enable_dpi_awareness()
+        root = tk.Tk()
+        if start_widget:
+            root.withdraw()
+        root._display_dpi = get_window_dpi(root)
+        root.tk.call("tk", "scaling", root._display_dpi / 72)
+        repo = open_storage(root, storage)
+        if repo is None:
+            root.destroy()
+            return
+        if start_widget and not args.widget:
+            try:
+                startup.initialize_startup()
+            except OSError as error:
+                messagebox.showwarning(
+                    tr("无法设置登录启动", "Couldn’t set up launch at sign-in"), str(error), parent=root
+                )
+        App(root, repo, args.scene, storage=storage, start_widget=start_widget)
+        root.mainloop()
 
 
 if __name__ == "__main__":

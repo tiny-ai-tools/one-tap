@@ -76,16 +76,33 @@ class _MonitorInfo(ctypes.Structure):
                 ("flags", wintypes.DWORD)]
 
 
-def available_work_size(root) -> tuple[int, int]:
+def available_work_area(root) -> tuple[int, int, int, int]:
+    return _work_area(root, _monitor(_window(root)))
+
+
+def available_work_area_at(root, x, y) -> tuple[int, int, int, int]:
+    """Find the nearest usable monitor even when the pointer is between displays."""
+    find = _native("user32", "MonitorFromPoint", wintypes.HANDLE, wintypes.POINT, wintypes.DWORD)
+    if find:
+        return _work_area(root, find(wintypes.POINT(x, y), 2))
+    return available_work_area(root)
+
+
+def _work_area(root, monitor):
     info = _MonitorInfo(size=ctypes.sizeof(_MonitorInfo))
     read = _native("user32", "GetMonitorInfoW", wintypes.BOOL, wintypes.HANDLE,
                    ctypes.POINTER(_MonitorInfo))
-    if read and read(_monitor(_window(root)), ctypes.byref(info)):
-        return info.work.right - info.work.left, info.work.bottom - info.work.top
-    return root.winfo_screenwidth(), root.winfo_screenheight()
+    if read and read(monitor, ctypes.byref(info)):
+        return info.work.left, info.work.top, info.work.right, info.work.bottom
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
-def bind_dpi_changes(root, callback):
+def available_work_size(root) -> tuple[int, int]:
+    left, top, right, bottom = available_work_area(root)
+    return right - left, bottom - top
+
+
+def bind_dpi_changes(root, callback, *, current_window=None):
     """Observe scale changes in Tk's event loop; cleanup can be called repeatedly."""
     dpi = getattr(root, "_display_dpi", None)
     if dpi is None:
@@ -97,7 +114,7 @@ def bind_dpi_changes(root, callback):
     def check():
         nonlocal dpi
         if not closed:
-            new_dpi = get_window_dpi(root)
+            new_dpi = get_window_dpi(current_window() if current_window is not None else root)
             if new_dpi != dpi:
                 dpi = new_dpi
                 callback(dpi)

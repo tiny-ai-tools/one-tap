@@ -15,6 +15,26 @@ _RESTORE, _EXIT = 1, 2
 _pins = {}
 
 
+@lru_cache(maxsize=None)
+def _dark_menus():
+    """Ask Windows to draw this process's native menus dark, like Explorer's.
+
+    uxtheme exports this only by ordinal: 135 is SetPreferredAppMode on Windows 10
+    1903+ (2 forces dark) and AllowDarkModeForApp before it; 136 flushes cached
+    menu themes. Older systems lack them and keep light menus.
+    """
+    try:
+        uxtheme = ctypes.WinDLL("uxtheme")
+        prefer, flush = uxtheme[135], uxtheme[136]
+    except (AttributeError, OSError):
+        return False
+    prefer.argtypes, prefer.restype = [ctypes.c_int], ctypes.c_int
+    flush.argtypes, flush.restype = [], None
+    prefer(2)
+    flush()
+    return True
+
+
 class _NotifyData(ctypes.Structure):
     _fields_ = [
         ("size", w.DWORD), ("hwnd", w.HWND), ("icon_id", w.UINT), ("flags", w.UINT),
@@ -249,6 +269,8 @@ class TrayIcon:
                 return
             self.api.default_item(menu, _RESTORE, 0)
             x, y = self._position(position)
+            if sys.platform == "win32":
+                _dark_menus()  # Matches the app's dark theme.
             self.api.foreground(self.hwnd)
             # RETURNCOMMAND | RIGHTBUTTON, so callbacks are dispatched once by Tk.
             self.in_menu = True

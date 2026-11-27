@@ -6,16 +6,13 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
-from one_tap.ui_theme import px, ui_font
+from one_tap.glass import round_window
+from one_tap.ui_theme import ACCENT, EDGE, INK, PAPER, SELECTED, px, rounded_rect, ui_font
 
 
 _active = None
-PAPER = "#ffffff"
-EDGE = "#d9d7e7"
-INK = "#29273e"
-INDIGO = "#5145bd"
-TINT = "#eeecfc"
-CORNER = "#ff00fe"
+INDIGO = ACCENT
+TINT = SELECTED
 
 
 def _work_area(anchor):
@@ -37,16 +34,6 @@ def _work_area(anchor):
     return 0, 0, anchor.winfo_screenwidth(), anchor.winfo_screenheight()
 
 
-def _round_rect(canvas, left, top, right, bottom, radius, fill, outline=""):
-    r = radius
-    return canvas.create_polygon(
-        left+r, top, right-r, top, right, top, right, top+r,
-        right, bottom-r, right, bottom, right-r, bottom, left+r, bottom,
-        left, bottom, left, bottom-r, left, top+r, left, top,
-        smooth=True, splinesteps=12, fill=fill, outline=outline,
-    )
-
-
 def _shorten(label, font, max_width):
     if font.measure(label) <= max_width:
         return label
@@ -61,7 +48,7 @@ def _shorten(label, font, max_width):
 
 
 class _ChoiceMenu:
-    def __init__(self, anchor, choices, selected):
+    def __init__(self, anchor, choices, selected, bounds=None):
         self.anchor = anchor
         self.choices = choices
         self.selected = selected
@@ -74,17 +61,19 @@ class _ChoiceMenu:
         self.popup.withdraw()
         self.popup.overrideredirect(True)
         self.popup.transient(anchor.winfo_toplevel())
-        background = CORNER if sys.platform == "win32" else "#f5f5fa"
-        if sys.platform == "win32":
-            self.popup.attributes("-transparentcolor", CORNER)
+        # A plain panel that Windows 11 rounds and outlines itself (see deiconify
+        # below): smooth corners, where a color-keyed outline would look jagged.
+        background = PAPER
         self.popup.configure(background=background)
         self.font = ui_font(self.popup)
         scale = lambda n: px(anchor, n)
         inset, gap, margin = scale(6), scale(3), scale(2)
         self.row_height = max(scale(32), self.font.metrics("linespace") + scale(12))
         left, top, right, bottom = _work_area(anchor)
-        ax, ay = anchor.winfo_rootx(), anchor.winfo_rooty()
-        anchor_bottom = ay + anchor.winfo_height()
+        # A canvas-drawn control passes its own screen rectangle.
+        ax, ay, anchor_width, anchor_height = bounds or (
+            anchor.winfo_rootx(), anchor.winfo_rooty(), anchor.winfo_width(), anchor.winfo_height())
+        anchor_bottom = ay + anchor_height
         below, above = bottom - anchor_bottom - inset, ay - top - inset
         available = min(bottom - top - 2 * margin, max(above, below, 2 * self.row_height + 2 * inset))
         visible = max(1, min(11, len(choices), (available - 2 * inset) // self.row_height))
@@ -95,14 +84,13 @@ class _ChoiceMenu:
         width = min(right - left - 2 * margin, scale(440), max(scale(158), widest + scale(50) + scrollbar_space))
         # Both card actions and the editor's tag selector sit at the right of
         # their container. Keep the popup aligned with that edge.
-        x = min(max(ax + anchor.winfo_width() - width, left + margin), right - width - margin)
+        x = min(max(ax + anchor_width - width, left + margin), right - width - margin)
         y = anchor_bottom + gap if height <= below or below >= above else ay - height - gap
         y = min(max(y, top + margin), bottom - height - margin)
         # Leading '+' keeps negative virtual-screen coordinates absolute in Tk.
         self.popup.geometry(f"{width}x{height}+{x}+{y}")
         frame = tk.Canvas(self.popup, highlightthickness=0, bd=0, background=background)
         frame.pack(fill="both", expand=True)
-        _round_rect(frame, 1, 1, width-1, height-1, scale(10), PAPER, EDGE)
         self.canvas = tk.Canvas(frame, highlightthickness=0, bd=0, background=PAPER,
                                 takefocus=True, cursor="hand2", yscrollincrement=self.row_height)
         self.view_height = height - 2 * inset
@@ -114,7 +102,8 @@ class _ChoiceMenu:
             scroll.place(x=width - scale(20), y=scale(8), width=scale(14), height=height - scale(16))
             self.canvas.configure(yscrollcommand=scroll.set)
 
-        self.highlight = _round_rect(self.canvas, 0, 1, self.list_width-1, self.row_height-1, inset, TINT)
+        self.highlight = self.canvas.create_image(0, 1, anchor="nw", image=rounded_rect(
+            self.canvas, self.list_width, self.row_height - 2, inset, TINT, None, PAPER))
         self.text = []
         for i, (name, _) in enumerate(choices):
             mid_y = (i + 0.5) * self.row_height
@@ -141,6 +130,7 @@ class _ChoiceMenu:
         self.owner_binding = anchor.bind("<Destroy>", lambda _: self.close(False), add=True)
         self.popup.deiconify()
         self.popup.update_idletasks()
+        round_window(self.popup, EDGE)
         self.popup.lift()
         self.popup.grab_set()
         self.canvas.focus_force()
@@ -243,12 +233,16 @@ class _ChoiceMenu:
                 self.previous_grab.grab_set()
 
 
-def show_choices(anchor, choices, *, selected=None):
-    """Open choices under the anchor. Selected is a label. Actions take no arguments."""
+def show_choices(anchor, choices, *, selected=None, bounds=None):
+    """Open choices under the anchor. Selected is a label. Actions take no arguments.
+
+    ``bounds`` is an optional ``(x, y, width, height)`` screen rectangle inside the
+    anchor, for controls drawn on a canvas rather than built as widgets.
+    """
     global _active
     if _active is not None:
         _active.close()
     choices = list(choices)
     if choices:
-        _active = _ChoiceMenu(anchor, choices, selected)
+        _active = _ChoiceMenu(anchor, choices, selected, bounds)
     return _active

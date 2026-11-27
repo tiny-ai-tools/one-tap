@@ -11,14 +11,12 @@ from tkinter import messagebox, simpledialog, ttk
 from one_tap import windows_tools
 from one_tap.display_dpi import available_work_size
 from one_tap.i18n import tr
-from one_tap.ui_theme import px, ui_font
+from one_tap.ui_theme import ACCENT_INK, BG, INK, MUTED, PAPER as CARD, SELECTED, px, ui_font
 
 
-PAPER = "#ffffff"
-MIST = "#f5f5fb"
-INDIGO = "#5145BD"
-INK = "#25243a"
-MUTED = "#66657b"
+# The picker sits directly on the window background, like the other dialogs.
+PAPER = BG
+MIST = BG
 
 
 @dataclass(frozen=True)
@@ -113,9 +111,10 @@ class _Picker(simpledialog.Dialog):
         self.tree = ttk.Treeview(listing, selectmode="extended", show="headings",
                                  columns=("name", "folder"), height=8, style="AppPicker.Treeview")
         style = ttk.Style(self)
-        style.configure("AppPicker.Treeview", background=PAPER, fieldbackground=PAPER)
-        style.map("AppPicker.Treeview", background=[("selected", "#e4e0fb")],
-                  foreground=[("selected", INK)])
+        style.configure("AppPicker.Treeview", background=CARD, fieldbackground=CARD,
+                        foreground=INK)
+        style.map("AppPicker.Treeview", background=[("selected", SELECTED)],
+                  foreground=[("selected", ACCENT_INK)])
         self.tree.heading("name", text=tr("软件名称", "App name"), anchor="w")
         self.tree.heading("folder", text=tr("开始菜单位置", "Start menu folder"), anchor="w")
         self.tree.column("name", anchor="w")
@@ -137,14 +136,13 @@ class _Picker(simpledialog.Dialog):
         footer = self.footer = tk.Frame(self, bg=MIST)
         self.content.pack_configure(fill="both", expand=True)
         footer.pack(side="bottom", before=self.content, fill="x")
-        ttk.Button(footer, text=tr("浏览本机文件…", "Browse files…"), command=self._browse).pack(side="left")
-        self.add = ttk.Button(footer, text=tr("添加所选", "Add selected"), command=self.ok, style="AppPicker.TButton")
-        style = ttk.Style(self)
-        style.configure("AppPicker.TButton", background=INDIGO, foreground=PAPER)
-        style.map("AppPicker.TButton", background=[("disabled", "#dddce8"), ("active", "#4135a6")],
-                  foreground=[("disabled", MUTED)])
+        ttk.Button(footer, text=tr("浏览本机文件…", "Browse files…"), command=self._browse,
+                   style="OnMist.TButton").pack(side="left")
+        self.add = ttk.Button(footer, text=tr("添加所选", "Add selected"), command=self.ok,
+                              style="AppPicker.TButton")
         self.add.pack(side="right")
-        ttk.Button(footer, text=tr("取消", "Cancel"), command=self.cancel).pack(side="right", padx=px(self, 7))
+        ttk.Button(footer, text=tr("取消", "Cancel"), command=self.cancel,
+                   style="OnMist.TButton").pack(side="right", padx=px(self, 7))
         self.bind("<Escape>", self.cancel)
         self.bind("<Return>", self.ok)
         self.bind("<<DisplayDpiChanged>>", self._density)
